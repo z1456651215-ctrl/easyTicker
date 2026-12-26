@@ -19,8 +19,10 @@ const APP_SCHEME = "easyticker";
 const APP_ORIGIN = `${APP_SCHEME}://app`;
 const PRELOAD_PATH = path.join(__dirname, "preload.cjs");
 const ICON_PATH = path.join(ROOT_DIR, "icon.png");
+/** macOS 菜单栏模板图标，由系统按外观着色。 */
+const TRAY_TEMPLATE_PATH = path.join(__dirname, "trayTemplate.png");
 const TICKER_WINDOW_WIDTH = 260;
-const TICKER_PERCENT_ONLY_WIDTH = 72;
+const TICKER_PERCENT_ONLY_WIDTH = 96;
 const TICKER_WINDOW_HEIGHT = 32;
 const EASTMONEY_URLS = [
   "https://search-codetable.eastmoney.com/*",
@@ -58,6 +60,7 @@ function getMimeType(filePath) {
     {
       ".html": "text/html; charset=utf-8",
       ".js": "text/javascript; charset=utf-8",
+      ".mjs": "text/javascript; charset=utf-8",
       ".json": "application/json; charset=utf-8",
       ".png": "image/png",
       ".svg": "image/svg+xml",
@@ -120,6 +123,9 @@ function getWindowWebPreferences() {
 
 function pinTickerWindow(win) {
   if (!win || win.isDestroyed()) return;
+  if (typeof win.setHasShadow === "function") {
+    win.setHasShadow(false);
+  }
   win.setAlwaysOnTop(true, "screen-saver", 1);
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.setFullScreenable(false);
@@ -150,6 +156,7 @@ function createTickerWindow() {
     alwaysOnTop: true,
     backgroundColor: "#00000000",
     frame: false,
+    hasShadow: false,
     height: TICKER_WINDOW_HEIGHT,
     maxHeight: 900,
     minHeight: 30,
@@ -237,7 +244,9 @@ function showTickerWindow() {
 }
 
 function createTray() {
-  const image = nativeImage.createFromPath(ICON_PATH).resize({ height: 18, width: 18 });
+  const image = process.platform === "darwin"
+    ? nativeImage.createFromPath(TRAY_TEMPLATE_PATH)
+    : nativeImage.createFromPath(ICON_PATH).resize({ height: 18, width: 18 });
   tray = new Tray(image);
   tray.setToolTip("EasyTicker");
   tray.setContextMenu(
@@ -344,12 +353,26 @@ async function runSmokeTest() {
     const optionsState = await optionsWindow.webContents.executeJavaScript(`({
       hasOpacityGroup: !!document.getElementById("window-opacity-group"),
       hasPercentOnlyGroup: !!document.getElementById("percent-only-group"),
+      hasFiveSecondRefresh: !!document.querySelector('#refresh-interval-group input[value="5000"]'),
+      premiumDefaultsOff: !!document.querySelector('#etf-premium-group input[value="off"]:checked'),
     })`);
 
-    if (!optionsState.hasOpacityGroup || !optionsState.hasPercentOnlyGroup) {
+    if (!optionsState.hasOpacityGroup || !optionsState.hasPercentOnlyGroup || !optionsState.hasFiveSecondRefresh || !optionsState.premiumDefaultsOff) {
       throw new Error(`Smoke failed: options window missing controls: ${JSON.stringify(optionsState)}`);
     }
 
+    // 用行情样本验证界面，避免测试依赖行情服务是否推送。
+    await win.webContents.executeJavaScript(`
+      window.EventSource = class {
+        constructor(url) {
+          if (new URL(url).searchParams.get("mpi") !== "5000") throw new Error("Expected a five-second quote subscription");
+          const diff = [{ f12: "600519", f13: 1, f1: 2, f2: 150000, f3: 123 }];
+          queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ data: { diff } }) }));
+        }
+        close() {}
+      };
+      void 0;
+    `);
     await optionsWindow.webContents.executeJavaScript(`
       globalThis.easyTickerChrome.storage.sync.set({
         language: "zh_CN",
@@ -362,6 +385,8 @@ async function runSmokeTest() {
     await delay(800);
 
     const updated = await win.webContents.executeJavaScript(`({
+      bodyBorderWidth: getComputedStyle(document.body).borderWidth,
+      bodyBoxShadow: getComputedStyle(document.body).boxShadow,
       text: document.getElementById("list")?.innerText?.trim() || "",
       hasTrend: !!document.querySelector(".trend-col img"),
       footerDisplay: getComputedStyle(document.getElementById("footer")).display,
@@ -391,6 +416,9 @@ async function runSmokeTest() {
     })`);
 
     if (
+      win.hasShadow() ||
+      updated.bodyBorderWidth !== "0px" ||
+      updated.bodyBoxShadow !== "none" ||
       !updated.text.includes("贵州茅台") ||
       updated.text.includes("600519") ||
       !updated.hasTrend ||
@@ -421,7 +449,15 @@ async function runSmokeTest() {
     await optionsWindow.webContents.executeJavaScript(`
       globalThis.easyTickerChrome.storage.sync.set({ percentOnlyMode: true })
     `);
-    await delay(800);
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const isReady = await win.webContents.executeJavaScript(
+        `document.body.classList.contains("percent-only-mode") &&
+          !document.querySelector(".trend-col img") &&
+          document.querySelector(".p-val")?.textContent?.trim() !== "--"`
+      );
+      if (isReady) break;
+      await delay(250);
+    }
 
     const percentOnly = await win.webContents.executeJavaScript(`({
       enabled: document.body.classList.contains("percent-only-mode"),
@@ -429,8 +465,13 @@ async function runSmokeTest() {
       trendDisplay: getComputedStyle(document.querySelector(".trend-col")).display,
       hasTrend: !!document.querySelector(".trend-col img"),
       priceDisplay: getComputedStyle(document.querySelector(".p-val")).display,
+      priceText: document.querySelector(".p-val")?.textContent?.trim() || "",
+      priceColor: getComputedStyle(document.querySelector(".p-val")).color,
       pctDisplay: getComputedStyle(document.querySelector(".p-pct")).display,
       pctText: document.querySelector(".p-pct")?.textContent?.trim() || "",
+      pctColor: getComputedStyle(document.querySelector(".p-pct")).color,
+      priceLayout: getComputedStyle(document.querySelector(".stock-price")).display,
+      priceAlignment: getComputedStyle(document.querySelector(".stock-price")).alignItems,
     })`);
     const [percentOnlyWidth] = win.getSize();
 
@@ -439,9 +480,14 @@ async function runSmokeTest() {
       percentOnly.stockInfoDisplay !== "none" ||
       percentOnly.trendDisplay !== "none" ||
       percentOnly.hasTrend ||
-      percentOnly.priceDisplay !== "none" ||
+      percentOnly.priceDisplay === "none" ||
+      percentOnly.priceText === "--" ||
+      percentOnly.priceColor !== "rgb(0, 0, 0)" ||
       percentOnly.pctDisplay === "none" ||
       !percentOnly.pctText.endsWith("%") ||
+      percentOnly.pctColor !== "rgb(0, 0, 0)" ||
+      percentOnly.priceLayout !== "flex" ||
+      percentOnly.priceAlignment !== "center" ||
       percentOnlyWidth !== TICKER_PERCENT_ONLY_WIDTH
     ) {
       throw new Error(

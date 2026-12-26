@@ -96,4 +96,6 @@ contextBridge.exposeInMainWorld("easyTickerDesktop", {
 
 window.addEventListener("DOMContentLoaded", () => {
   document.body.classList.add("desktop-app");
+  document.body.style.border = "none";
+  document.body.style.boxShadow = "none";
 });

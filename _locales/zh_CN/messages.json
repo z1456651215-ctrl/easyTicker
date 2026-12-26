@@ -56,6 +56,9 @@
    "cfgDisplayMode": {
       "message": "布局密度："
    },
+   "cfgEtfPremium": {
+      "message": "ETF 溢价率："
+   },
    "cfgLanguage": {
       "message": "语言设置："
    },
@@ -63,7 +66,13 @@
       "message": "市场分组："
    },
    "cfgPercentOnly": {
-      "message": "仅涨跌幅："
+      "message": "精简行情："
+   },
+   "popupPremiumLabel": {
+      "message": "溢价"
+   },
+   "popupPremiumTooltip": {
+      "message": "腾讯行情折溢价率，按参考净值（IOPV）计算"
    },
    "cfgPriceFlash": {
       "message": "涨跌闪烁："
@@ -187,5 +196,8 @@
    },
    "time5m": {
       "message": "5分钟"
+   },
+   "time5s": {
+      "message": "5秒"
    }
 }

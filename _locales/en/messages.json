@@ -56,6 +56,9 @@
    "cfgDisplayMode": {
       "message": "Layout Density:"
    },
+   "cfgEtfPremium": {
+      "message": "ETF Premium:"
+   },
    "cfgLanguage": {
       "message": "Language:"
    },
@@ -63,7 +66,13 @@
       "message": "Market Groups:"
    },
    "cfgPercentOnly": {
-      "message": "Percent Only:"
+      "message": "Compact Quotes:"
+   },
+   "popupPremiumLabel": {
+      "message": "Prem."
+   },
+   "popupPremiumTooltip": {
+      "message": "ETF premium or discount to IOPV, from Tencent Quotes"
    },
    "cfgPriceFlash": {
       "message": "Price Flash:"
@@ -187,5 +196,8 @@
    },
    "time5m": {
       "message": "5 mins"
+   },
+   "time5s": {
+      "message": "5s"
    }
 }
